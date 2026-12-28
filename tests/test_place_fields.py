@@ -39,21 +39,20 @@ class PlaceFields(unittest.TestCase):
         spikes = np.concatenate([np.arange(5, inside, 10) + n * period for n in range(visits)])
         return occupancy, spatial_firing(occupancy, spikes, cancel=Event())
 
-    def test_field_and_reentry(self):
-        occupancy, firing = self.fire(2)
-        expected = np.zeros(GRID, int)
-        expected[:3, :3, :3] = 1
-        np.testing.assert_array_equal(firing.fields, expected)
-        self.assertGreater(firing.smooth_rate[1, 1, 1], firing.smooth_rate[20, 5, 3])
-        self.assertFalse(self.fire(1)[1].fields.any())
+    def test_rate_is_highest_where_the_group_fired(self):
+        _, firing = self.fire(2)
+        self.assertLess(np.unravel_index(firing.smooth_rate.argmax(), GRID)[0], 4)
+        self.assertEqual(firing.smooth_rate[20, 5, 3], 0)
 
     def test_unusable_time_is_not_counted(self):
         positions, inside = swim(2)
         usable = np.arange(len(positions)) >= inside
         occupancy, firing = self.fire(2, usable)
-        self.assertEqual(occupancy.dwell_ms.sum(), usable.sum())
         self.assertEqual(firing.outside, 27)
-        self.assertFalse(firing.fields.any())
+        self.assertEqual(len(firing.spikes), 27)
+        everything = self.fire(2)[0]
+        self.assertTrue((occupancy.smooth_dwell <= everything.smooth_dwell).all())
+        self.assertLess(occupancy.smooth_dwell[1, 1, 1], everything.smooth_dwell[1, 1, 1])
 
     def test_rates_and_projections_are_in_hz(self):
         positions, _ = swim(2)

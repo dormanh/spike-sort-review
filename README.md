@@ -64,7 +64,7 @@ The import writes smaller copies (about 360 MB) to `SpikeReviewData/behavior`, b
 - **The tab is greyed out.** The open recording has no movement data from the same time. Check that the import finished, then click **Refresh**.
 - **The import stops with "Preserved existing".** Movement data is already installed. To replace it, move `SpikeReviewData/behavior` elsewhere first and run the import again.
 
-See the [format details](docs/dataset-format.md#optional-movement-data) for timing and place field definitions.
+See the [format details](docs/dataset-format.md#optional-movement-data) for file contents and timing.
 
 ## Try a different sorting
 

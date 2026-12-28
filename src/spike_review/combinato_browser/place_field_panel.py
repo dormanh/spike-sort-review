@@ -46,7 +46,6 @@ class PlaceFieldPanel(QWidget):
         self.status = QLabel()
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
-        self.status.setMinimumHeight(2 * self.status.fontMetrics().lineSpacing() + 4)
         controls = QHBoxLayout()
         controls.addWidget(self.session_box)
         controls.addWidget(self.status, 1)
@@ -124,12 +123,9 @@ class PlaceFieldPanel(QWidget):
         self.draw(*done.value)
 
     def draw(self, occupancy, firing):
-        sizes = np.bincount(firing.fields.ravel())[1:]
-        voxels = f" ({', '.join(map(str, sizes))} voxels)" if len(sizes) else ""
         self.status.setText(
             f"{len(firing.spikes):,} spikes paired with a position · "
-            f"{firing.outside:,} outside usable movement time\n"
-            f"{len(sizes)} place field{'s' * (len(sizes) != 1)}{voxels}"
+            f"{firing.outside:,} outside usable movement time"
         )
         self.figure.clear()
         grid = self.figure.add_gridspec(

@@ -6,18 +6,12 @@ from itertools import product
 from threading import Event
 
 import numpy as np
-from scipy.ndimage import find_objects, generate_binary_structure, label
 
 AXES = ("x", "y", "z")
 POOL_SIZE = np.array([360, 180, 70])
 VOXEL_SIZE = 10
 GRID = tuple(int(n) for n in POOL_SIZE // VOXEL_SIZE)
 SMOOTHING_RADIUS = 1.5
-THRESHOLD_SD = 1.0
-MIN_VOXELS = 27
-MIN_ENTRIES = 2
-# Voxels sharing a face or an edge are neighbors. Corners alone do not connect.
-NEIGHBORS = generate_binary_structure(3, 2)
 
 
 @dataclass(frozen=True)
@@ -26,15 +20,12 @@ class Occupancy:
 
     positions: np.ndarray
     usable: np.ndarray
-    voxels: np.ndarray
-    dwell_ms: np.ndarray
     smooth_dwell: np.ndarray
 
 
 @dataclass(frozen=True)
 class SpatialFiring:
     spikes: np.ndarray
-    fields: np.ndarray
     smooth_rate: np.ndarray
     outside: int
 
@@ -42,12 +33,6 @@ class SpatialFiring:
 def check(cancel: Event) -> None:
     if cancel.is_set():
         raise CancelledError()
-
-
-def voxel_indices(positions: np.ndarray) -> np.ndarray:
-    """Flat voxel index per position. Bins are open below and closed above."""
-    bins = np.ceil(positions / VOXEL_SIZE).astype(np.int64) - 1
-    return np.ravel_multi_index(np.clip(bins, 0, np.array(GRID) - 1).T, GRID)
 
 
 def smooth_counts(positions: np.ndarray, cancel: Event) -> np.ndarray:
@@ -75,13 +60,10 @@ def smooth_counts(positions: np.ndarray, cancel: Event) -> np.ndarray:
 def measure_occupancy(
     positions: np.ndarray, usable: np.ndarray, *, cancel: Event
 ) -> Occupancy:
-    """Count time per voxel over the recorded and unmasked milliseconds only."""
-    voxels = voxel_indices(positions)
+    """Weigh time per voxel over the recorded and unmasked milliseconds only."""
     return Occupancy(
         positions=positions,
         usable=usable,
-        voxels=voxels,
-        dwell_ms=np.bincount(voxels[usable], minlength=np.prod(GRID)).reshape(GRID),
         smooth_dwell=smooth_counts(positions[usable], cancel),
     )
 
@@ -92,46 +74,16 @@ def divide(numerator: np.ndarray, denominator: np.ndarray) -> np.ndarray:
     )
 
 
-def count_entries(inside: np.ndarray, fired: np.ndarray) -> int:
-    """Number of separate visits to a field during which the group fired."""
-    starts = np.diff(inside.astype(np.int8), prepend=0) == 1
-    return len(np.unique(np.cumsum(starts)[inside & fired]))
-
-
-def find_fields(occupancy: Occupancy, spike_ms: np.ndarray) -> np.ndarray:
-    """Label contiguous voxels that fire above the mean and are re-entered."""
-    counts = np.bincount(occupancy.voxels[spike_ms], minlength=np.prod(GRID))
-    rate = divide(counts.reshape(GRID) * 1000.0, occupancy.dwell_ms)
-    p = occupancy.dwell_ms / max(1, occupancy.dwell_ms.sum())
-    mean = (rate * p).sum()
-    deviation = np.sqrt(((rate - mean) ** 2 * p).sum())
-    regions, _ = label(rate > mean + THRESHOLD_SD * deviation, NEIGHBORS)
-    sizes = np.bincount(regions.ravel())
-    path = regions.ravel()[occupancy.voxels[occupancy.usable]]
-    fired = np.isin(np.flatnonzero(occupancy.usable), spike_ms)
-    kept = [
-        n
-        for n in range(1, len(sizes))
-        if sizes[n] >= MIN_VOXELS and count_entries(path == n, fired) >= MIN_ENTRIES
-    ]
-    renumbered = np.zeros(len(sizes), dtype=np.int64)
-    renumbered[kept] = np.arange(1, len(kept) + 1)
-    return renumbered[regions]
-
-
 def spatial_firing(
     occupancy: Occupancy, spike_ms: np.ndarray, *, cancel: Event
 ) -> SpatialFiring:
-    """Pair spikes with positions by millisecond, then find the place fields."""
+    """Pair spikes with positions by millisecond, then map the firing rate."""
     in_range = spike_ms[(spike_ms >= 0) & (spike_ms < len(occupancy.positions))]
     paired = in_range[occupancy.usable[in_range]]
-    check(cancel)
-    fields = find_fields(occupancy, paired)
     check(cancel)
     weights = smooth_counts(occupancy.positions[np.unique(paired)], cancel)
     return SpatialFiring(
         spikes=occupancy.positions[paired],
-        fields=fields,
         smooth_rate=1000 * divide(weights, occupancy.smooth_dwell),
         outside=len(spike_ms) - len(paired),
     )
